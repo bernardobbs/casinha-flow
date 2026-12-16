@@ -31,6 +31,8 @@ export interface FaturaMeta {
 export interface FaturaParsed {
   meta: FaturaMeta;
   rows: FaturaLancamento[];
+  /** Linhas que parecem lançamento (começam com dd/mm) e não foram entendidas. */
+  ignoradas: string[];
 }
 
 // Cabeçalhos de seção usados pelo BB na listagem de lançamentos.
@@ -60,8 +62,12 @@ export function isFaturaBB(text: string): boolean {
 export function parseFaturaBB(text: string): FaturaParsed {
   const lines = text.split(/\r?\n/);
 
-  // O vencimento é a primeira data completa do documento (cabeçalho da fatura).
-  const vm = text.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  // O vencimento é a data rotulada como tal. Só na ausência do rótulo caímos
+  // na primeira data completa do documento — antes, uma linha de "Emissão"
+  // antes do vencimento deslocava a fatura inteira em um mês.
+  const vm =
+    text.match(/Vencimento\D{0,20}(\d{2})\/(\d{2})\/(\d{4})/i) ??
+    text.match(/(\d{2})\/(\d{2})\/(\d{4})/);
   const vencimento = vm ? `${vm[3]}-${vm[2]}-${vm[1]}` : null;
 
   const fm = text.match(/Final\s+(\d{4})/);
@@ -77,6 +83,7 @@ export function parseFaturaBB(text: string): FaturaParsed {
   const mesVenc = vencimento ? Number(vencimento.slice(5, 7)) : new Date().getMonth() + 1;
 
   const rows: FaturaLancamento[] = [];
+  const ignoradas: string[] = [];
   let secao: string | null = null;
 
   for (const raw of lines) {
@@ -89,11 +96,23 @@ export function parseFaturaBB(text: string): FaturaParsed {
       continue;
     }
 
-    const m = t.match(/^(\d{2})\/(\d{2})\s+(.+?)\s+BR\s+R\$\s*(-?[\d.]+,\d{2})$/);
-    if (!m) continue;
+    // O código do país varia (BR, US, IE...) e às vezes não vem. Exigir "BR"
+    // fazia toda compra internacional sumir sem aviso.
+    const m = t.match(
+      /^(\d{2})\/(\d{2})\s+(.+?)(?:\s+([A-Z]{2}))?\s+R\$\s*(-?[\d.]+,\d{2})$/,
+    );
+    if (!m) {
+      // Parece lançamento mas não foi entendido: registra em vez de descartar.
+      if (/^\d{2}\/\d{2}\s/.test(t)) ignoradas.push(t);
+      continue;
+    }
 
-    const [, dd, mo, descRaw, valorRaw] = m;
-    const valor = brl(valorRaw);
+    const [, dd, mo, descRaw, , valorRaw] = m;
+    let valor = brl(valorRaw);
+
+    // Na seção de pagamentos e créditos o dinheiro entra, não sai. O BB nem
+    // sempre imprime o sinal, então ele vem da seção.
+    if (secao === "Pagamentos/Créditos" && valor > 0) valor = -valor;
 
     // A fatura mostra só dia/mês. Um mês maior que o do vencimento só pode ser
     // do ano anterior — vale inclusive para parcelas antigas de planos longos.
@@ -113,5 +132,5 @@ export function parseFaturaBB(text: string): FaturaParsed {
     rows.push({ date, description, valor, secao, parcela });
   }
 
-  return { meta, rows };
+  return { meta, rows, ignoradas };
 }
