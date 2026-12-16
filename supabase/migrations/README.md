@@ -33,5 +33,16 @@ Aplicadas direto no banco, nesta ordem:
 | `20261216132903_corrige_mapa_de_acentos_normalize` | corrige o `translate` que tinha um `o` sobrando e fazia `ú→o`, `ç→u`, `Á→c` |
 | `20261216133233_normalize_description_colapsa_espacos` | colapsa espaço duplicado deixado pela pontuação removida |
 | `20261216141641_funde_categorias_duplicadas` | funde `Casa — Internet`, `Casa — TV`, `Casa — Streaming / TV` e `Alimentação — Feira / Produtores` nas sobreviventes |
+| `…_corrige_lancamentos_contaminados_por_regra_curta` | POSTO GASOCEL vai para Transporte e DROGASIL para Saúde |
+| `…_esvazia_categoria_dos_pix_contaminados` | solta sete Pix a pessoas que a regra `gas`/`tim` tinha capturado |
+| `…_recorrentes_dedup_por_recorrente_nao_por_categoria` | coluna `transactions.recurring_id`; a geração deixa de ser bloqueada por um recorrente irmão na mesma categoria |
+| `…_recorrentes_fallback_restrito_a_categoria` | o fallback por valor passa a exigir a mesma categoria, senão qualquer despesa da faixa bloqueava a geração |
 
 A suíte de regressão correspondente está em `supabase/tests/categorizacao.sql`.
+
+## Cuidado ao rodar `generate_recurring_transactions`
+
+Em 16/12/2026 uma execução geraria quatro lançamentos, entre eles
+**`Equatorial Energia` R$ 1.030 em 10/12** — a transação que foi apagada por não
+ter contrapartida no extrato. Como ela não existe mais no mês, o recorrente
+quer recriá-la. Confira antes de rodar.
