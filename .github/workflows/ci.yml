@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Portões que bloqueiam: passam hoje e devem continuar passando.
+  testes-e-build:
+    name: Testes e build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Testes de unidade
+        run: npm run test
+
+      - name: Build de produção
+        run: npm run build
+
+  # Termômetro: não bloqueia, mas deixa o número à vista para cair com o tempo.
+  # Em 16/12/2026: 43 erros de tipo e 4568 apontamentos de lint.
+  saude-do-codigo:
+    name: Saúde do código (informativo)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Erros de tipo
+        run: |
+          n=$(npx tsc --noEmit 2>&1 | grep -cE "error TS" || true)
+          echo "### Erros de tipo: $n" >> "$GITHUB_STEP_SUMMARY"
+          npx tsc --noEmit 2>&1 | grep -E "error TS" | sed 's/(.*//' \
+            | sort | uniq -c | sort -rn >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Apontamentos de lint
+        run: |
+          npx eslint . 2>&1 | tail -3 >> "$GITHUB_STEP_SUMMARY" || true
